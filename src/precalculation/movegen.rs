@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
 // Dependencies
 // ---------------------------------------------------------------------------
-use crate::engine::bitboard::Bitboard;
-use crate::engine::types::Color;
+use crate::types::bitboard::Bitboard;
+use crate::types::Color;
 
 // ---------------------------------------------------------------------------
 // PAWN MOVES

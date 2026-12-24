@@ -7,7 +7,7 @@ name = "bits"
 version = "0.1.0"
 
 [[package]]
-name = "chess"
+name = "rustychess"
 version = "0.1.0"
 dependencies = [
  "bits",

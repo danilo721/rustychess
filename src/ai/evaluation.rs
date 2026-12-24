@@ -1,5 +1,5 @@
 use crate::engine::position::Position;
-use crate::engine::types::{MoveList};
+use crate::types::MoveList;
 
 pub fn count_moves(position: &Position, depth: u8) -> u64 {
     if depth == 0 {
@@ -25,7 +25,7 @@ pub fn count_moves(position: &Position, depth: u8) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{count_moves};
+    use super::count_moves;
     use crate::engine::position::Position;
 
     #[test]
