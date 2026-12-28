@@ -1,11 +1,10 @@
 // ---------------------------------------------------------------------------
 // Dependencies
 // ---------------------------------------------------------------------------
-use crate::types::{Bitboard, Color, Piece};
-
 use crate::engine::movegen::{
     bishop_attack, king_attack, knight_attack, pawns_attack, queen_attack, rook_attack,
 };
+use crate::types::{Bitboard, Color, Piece};
 
 // ---------------------------------------------------------------------------
 // Board Object
@@ -43,6 +42,7 @@ impl Board {
     // Constructors
     // ---------------------------------------------------------------------------
 
+    //TODO Comment
     pub fn from_fen(fen_field: &str) -> Board {
         let mut board = Board::EMPTY;
         let mut rank: i32 = 7; // FEN starts at rank 8
@@ -86,6 +86,11 @@ impl Board {
     }
 
     //Find a Piece of certain color and type
+    fn get_piece_bitboard_bytype(&self, piece_type: Piece) -> Bitboard {
+        self.pieces[0][piece_type.index()] + self.pieces[1][piece_type.index()]
+    }
+
+    //Find a Piece of certain color and type
     pub fn get_piece_bitboard(&self, color: Color, piece_type: Piece) -> Bitboard {
         self.pieces[color.index()][piece_type.index()]
     }
@@ -102,35 +107,44 @@ impl Board {
         self.occupancy
     }
 
-    //Material by color
-    fn get_material(&self, color: Color) -> u8 {
-        match color {
-            Color::White => self.white_material,
-            Color::Black => self.black_material,
-        }
-    }
-
     // ---------------------------------------------------------------------------
     // Board State Checkers
     // ---------------------------------------------------------------------------
+
+    //Confirm provided bitboard is occupied
+    pub fn is_occupied(&self, squares: &Bitboard) -> bool {
+        self.occupancy.and(squares)
+    }
+
+    //Confirm if there is check
+    pub fn is_check(&self, color: Color) -> bool {
+        !self.get_checkers(color).is_empty()
+    }
+
     //Insufficiant material
-    pub fn is_insufficiant_material(&self, color: Color) -> bool {
-        let material: u8 = self.get_material(color);
-        if self.pieces[color.index()][0] == Bitboard::EMPTY {
-            //K v K
-            //K + B v K
-            //K + N v K
-            //K + B v K + B
-            //K + N v K + N
-            //K + B v K + N
-            if material <= 3u8 {
-                return true;
-            }
-            //K + N + N v K
-            if material == 6u8 && self.pieces[color.index()][2].count_pieces() == 2 {
-                return true;
-            }
+    pub fn is_insufficiant_material(&self) -> bool {
+        //Number of pawns on the board
+        let pawns: Bitboard = self.get_piece_bitboard_bytype(Piece::Pawn);
+        //If pawn on the board, then it's not insufficiant material
+        if pawns.count_pieces() > 0 {
+            return false;
         }
+        //Material in pawns
+        let material: u8 = self.white_material + self.black_material;
+        //K v K
+        //K + B v K
+        //K + N v K
+        if material <= 3u8 {
+            return true;
+        }
+        //Two Bishops on same color and Kings special case
+        let white_bishops: Bitboard = self.get_piece_bitboard(Color::White, Piece::Bishop);
+        let black_bishops: Bitboard = self.get_piece_bitboard(Color::Black, Piece::Bishop);
+        //K + B v K + B on same color
+        if material == 6u8 && white_bishops.on_same_square_color(&black_bishops) {
+            return true;
+        }
+        //Return
         false
     }
 
@@ -184,13 +198,8 @@ impl Board {
     }
 
     // ---------------------------------------------------------------------------
-    // Check
+    // Pinning and Check (GET)
     // ---------------------------------------------------------------------------
-
-    //Confirm if there is check
-    pub fn is_check(&self, color: Color) -> bool {
-        !self.get_checkers(color).is_empty()
-    }
 
     //Get all pieces producing checks
     fn get_checkers(&self, color: Color) -> Bitboard {

@@ -68,3 +68,19 @@ pub const ANTI_DIAGONALS: [u64; 15] = [
     0x0100000000000000, // H8
 ];
 
+// ---------------------------------------------------------------------------
+// CASTLE MASKS
+// ---------------------------------------------------------------------------
+pub const ALL_CASTLE_RAYS: [u64; 4] = [
+    0x0000000000000006, // WHITE_KING_SIDE_RAY (F1-G1)
+    0x0000000000000030, // WHITE_QUEEN_SIDE_RAY (D1-C1)
+    0x0600000000000000, // BLACK_KING_SIDE_RAY (F8-G8)
+    0x3000000000000000, // BLACK_QUEEN_SIDE_RAY (D8-C8)
+];
+
+pub const ALL_CASTLE_OCCUPANCY_RAYS: [u64; 4] = [
+    0x0000000000000006, // WHITE_KING_SIDE (F1-G1)
+    0x0000000000000070, // WHITE_QUEEN_SIDE (D1-B1)
+    0x0600000000000000, // BLACK_KING_SIDE (F8-G8)
+    0x7000000000000000, // BLACK_QUEEN_SIDE (D8-B8)
+];

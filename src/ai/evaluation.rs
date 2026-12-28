@@ -30,7 +30,7 @@ mod tests {
 
     #[test]
     fn counts_starting_position_move_sequences_by_depth() {
-        let position = Position::new();
+        let position = Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 
         assert_eq!(count_moves(&position, 0), 1);
         assert_eq!(count_moves(&position, 1), 20);

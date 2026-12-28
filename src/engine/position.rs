@@ -2,7 +2,6 @@
 // Dependencies
 // ---------------------------------------------------------------------------
 use crate::engine::board::Board;
-use crate::engine::lut::{ALL_CASTLE_OCCUPANCY_RAYS, ALL_CASTLE_POSITIONS, ALL_CASTLE_RAYS};
 use crate::engine::movegen::{bishop, king, knight, pawns, queen, rook};
 use crate::types::{Bitboard, CastleFlags, Castling, Color, Move, MoveList, Piece};
 
@@ -12,12 +11,12 @@ use crate::types::{Bitboard, CastleFlags, Castling, Color, Move, MoveList, Piece
 
 #[derive(Debug, Clone)]
 pub struct Position {
-    pub(crate) board: Board,
-    pub(crate) player_on_move: Color,
+    board: Board,
+    player_on_move: Color,
     en_passant: Bitboard,
-    pub(crate) castle: Castling,
-    pub(crate) halfmove_clock: u16,
-    pub(crate) full_move: u16,
+    castle: Castling,
+    halfmove_clock: u16,
+    full_move: u16,
 }
 
 // ---------------------------------------------------------------------------
@@ -36,32 +35,15 @@ impl Position {
     };
 
     // ---------------------------------------------------------------------------
-    // Position Start Constructor
-    // ---------------------------------------------------------------------------
-
-    // Starting Game Position
-    pub fn new() -> Position {
-        Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
-    }
-
-    // ---------------------------------------------------------------------------
     // FEN Parsing
-    // //TODO #Should handle ERROR Input
     // ---------------------------------------------------------------------------
 
     pub fn from_fen(fen: &str) -> Position {
+        // Split FEN into fields and create a new Position instance
         let fields: Vec<&str> = fen.split_whitespace().collect();
-        if fields.len() != 6 {
-            //#Error Case - Invalid FEN
-        }
-        //New empty position
         let mut new_position: Position = Position::EMPTY;
 
         //Piece distribution
-        let ranks: Vec<&str> = fields[0].split('/').collect();
-        if ranks.len() != 8 {
-            //#Error Case - Invalid Piece distribution
-        }
         new_position.board = Board::from_fen(fields[0]);
 
         //Player on move
@@ -108,9 +90,6 @@ impl Position {
         if fen_field == "-" {
             return;
         }
-        if fen_field.len() != 2 {
-            //#Error Case - Invalid En Passant in FEN
-        }
         self.en_passant = Bitboard::from_algebra(fen_field);
     }
 
@@ -128,8 +107,7 @@ impl Position {
     }
     //Insufficiant material
     pub fn is_insufficiant_material(&self) -> bool {
-        self.board.is_insufficiant_material(Color::White)
-            && self.board.is_insufficiant_material(Color::Black)
+        self.board.is_insufficiant_material()
     }
     // ---------------------------------------------------------------------------
     // Get All Legal Moves
@@ -190,6 +168,7 @@ impl Position {
 
                 //Iterate all Legal Destinations
                 for legal_destination in all_legal_destinations {
+                    //TODO Review
                     //Is this move en passant
                     let is_en_passant =
                         piece == Piece::Pawn && legal_destination == self.en_passant;
@@ -214,56 +193,65 @@ impl Position {
                     {
                         continue;
                     }
-                    //Promotion Handling
+
+                    //New move
+                    let mut mv = Move::new(piece_position, legal_destination, 0u16);
+
+                    //Add en passant move
+                    if is_en_passant {
+                        moves.add(Move::new(
+                            piece_position,
+                            legal_destination,
+                            Move::EN_PASSANT,
+                        ));
+                        continue;
+                    }
+
+                    //If move is a capture
+                    if self.board.is_occupied(&legal_destination) {
+                        mv.add_capture();
+                    }
+
+                    //Promotion moves
                     if piece == Piece::Pawn && legal_destination.and(&promotion_rank) {
                         for promotion in [Piece::Queen, Piece::Rook, Piece::Bishop, Piece::Knight] {
-                            moves.add(Move::new_promotion(
-                                piece_position,
-                                legal_destination,
-                                promotion,
-                            ));
+                            mv.add_promotion(promotion);
+                            moves.add(mv);
                         }
-                    } else {
-                        //Add moves as legal
-                        moves.add(Move::new(piece_position, legal_destination));
+                        continue;
                     }
+
+                    //Add classic move as legal
+                    moves.add(mv);
                 }
             }
         }
 
-        //TODO Review
+        //If in check skip castle moves
+        if in_check {
+            return;
+        }
+
         //Castle
-        // Castling requires clear path squares and a king that neither
-        // starts in check nor crosses/lands on an attacked square.
         for flag in CastleFlags::ALL[color.index()] {
-            //Squares between king and rooks
-            let castle_ray = ALL_CASTLE_RAYS[flag.index()];
-            //King and rook squares
-            let occupancy_ray = ALL_CASTLE_OCCUPANCY_RAYS[flag.index()];
-            let (king_start, rook_start) = match flag {
-                CastleFlags::WhiteKingSide => (Bitboard::from_index(3), Bitboard::from_index(0)),
-                CastleFlags::WhiteQueenSide => (Bitboard::from_index(3), Bitboard::from_index(7)),
-                CastleFlags::BlackKingSide => (Bitboard::from_index(59), Bitboard::from_index(56)),
-                CastleFlags::BlackQueenSide => (Bitboard::from_index(59), Bitboard::from_index(63)),
-            };
+            //If this castle move is available in FEN
             if self.castle.check_flag(flag)
-                && king_position == king_start
-                && self
-                    .board
-                    .get_piece_bitboard(color, Piece::Rook)
-                    .and(&rook_start)
-                && !in_check
-                && !occupancy.and_u64(occupancy_ray)
-                && !attacked_squares.and_u64(castle_ray)
+                //If ray between king and rook is empty
+                && !flag.check_occupancy_ray(&occupancy)
+                //If square king has to move throught is without check
+                && !flag.check_checks_ray(&attacked_squares)
             {
+                //Add move
                 moves.add(Move::new(
                     king_position,
-                    Bitboard::from_u64(ALL_CASTLE_POSITIONS[flag.index()]),
+                    Bitboard::from_index(flag.king_destination()),
+                    Move::CASTLE,
                 ));
             }
         }
     }
 
+    //TODO Review
     //Checking the legality of En Passant
     fn is_en_passant_legal(&self, color: Color, from: Bitboard, to: Bitboard) -> bool {
         let captured_pawn_offset = match color {
@@ -275,132 +263,146 @@ impl Position {
         // En passant removes a pawn from a square other than the destination, so
         // ordinary pin and check-ray masks cannot reliably test discovered checks.
         let mut board = self.board.clone();
-        board.clear_piece(color, Piece::Pawn, from);
         board.clear_piece(!color, Piece::Pawn, captured_pawn);
-        board.add_piece(color, Piece::Pawn, to);
+        board.move_piece(color, Piece::Pawn, from, to);
 
         !board.is_check(color)
     }
 
     // ---------------------------------------------------------------------------
-    // Perform Moves
+    // Perform Moves //TODO Review
     // ---------------------------------------------------------------------------
 
     // The caller must pass a move generated for this position. Search and Game
     // validate once, then use this method to avoid regenerating moves per node.
     pub fn make_move(&mut self, mv: Move) {
-        // Keep the old target long enough to recognize an en-passant capture.
-        let previous_en_passant = self.en_passant;
+        //Move info
         let from = mv.from();
         let to = mv.to();
-        let piece_color = self.player_on_move;
-        let piece_type = self
-            .board
-            .piece_at_index(mv.from_index())
-            .expect("generated move must have a piece on its source square");
-        let enemy_piece_type = self.board.piece_at_index(mv.to_index());
-        let is_en_passant_capture =
-            piece_type == Piece::Pawn && previous_en_passant == to && enemy_piece_type.is_none();
-        // En passant has no piece on its destination, but still resets the clock as a capture.
-        let is_capture = enemy_piece_type.is_some() || is_en_passant_capture;
+        let color = self.player_on_move;
 
-        if let Some(Piece::Rook) = enemy_piece_type {
-            self.remove_castling_right_for_rook(!piece_color, mv.to_index());
-        }
-        if let Some(enemy_piece) = enemy_piece_type {
-            self.board.clear_piece(!piece_color, enemy_piece, to);
-        }
-
+        //Clear the en passant value
         self.en_passant = Bitboard::EMPTY;
-        if piece_type == Piece::Pawn {
-            let (en_passant_capture_offset, pawn_forward_offset) = match piece_color {
-                Color::White => (-8, 8),
-                Color::Black => (8, -8),
-            };
-            let last_rank = match piece_color {
-                Color::White => Bitboard::rank(7),
-                Color::Black => Bitboard::rank(0),
-            };
 
-            if is_en_passant_capture {
-                self.board.clear_piece(
-                    !piece_color,
-                    Piece::Pawn,
-                    to.get_shifted(en_passant_capture_offset),
-                );
-            }
+        //Castle
+        if mv.is_castle() {
+            //Move King
+            self.board.move_piece(color, Piece::King, from, to);
+            //Move Rook
+            let (rook_from, rook_to) = Self::get_rook_squares(color, to.index());
+            self.board
+                .move_piece(color, Piece::Rook, rook_from, rook_to);
 
-            if to.get_rank() == last_rank {
-                let promotion = mv.promotion().unwrap_or(Piece::Queen);
-                self.board.clear_piece(piece_color, Piece::Pawn, from);
-                self.board.add_piece(piece_color, promotion, to);
-            } else {
-                self.board.move_piece(piece_color, Piece::Pawn, from, to);
-            }
-
-            if to.get_rank() != last_rank && to == from.get_shifted(pawn_forward_offset * 2) {
-                self.en_passant = from.get_shifted(pawn_forward_offset);
-            }
-        } else {
-            if piece_type == Piece::Rook {
-                self.remove_castling_right_for_rook(piece_color, mv.from_index());
-            }
-
-            if piece_type == Piece::King {
-                let rook_move = match (piece_color, from.index(), to.index()) {
-                    (Color::White, 3, 1) => Some((0, 2)),
-                    (Color::White, 3, 5) => Some((7, 4)),
-                    (Color::Black, 59, 57) => Some((56, 58)),
-                    (Color::Black, 59, 61) => Some((63, 60)),
-                    _ => None,
-                };
-                if let Some((rook_from, rook_to)) = rook_move {
-                    self.board.move_piece(
-                        piece_color,
-                        Piece::Rook,
-                        Bitboard::from_index(rook_from),
-                        Bitboard::from_index(rook_to),
-                    );
-                }
-
-                match piece_color {
-                    Color::White => {
-                        self.castle.remove(CastleFlags::WhiteKingSide);
-                        self.castle.remove(CastleFlags::WhiteQueenSide);
-                    }
-                    Color::Black => {
-                        self.castle.remove(CastleFlags::BlackKingSide);
-                        self.castle.remove(CastleFlags::BlackQueenSide);
-                    }
-                }
-            }
-
-            self.board.move_piece(piece_color, piece_type, from, to);
+            //Finsh the move
+            Self::update_move_metadata(self, color, Piece::King);
+            return;
         }
 
-        if piece_type == Piece::Pawn || is_capture {
+        //En Passant
+        if mv.is_en_passant() {
+            //Move Pawn
+            self.board.move_piece(color, Piece::Pawn, from, to);
+            //Clear the enemy pawn
+            let offset = match color {
+                Color::White => -8,
+                Color::Black => 8,
+            };
+            self.board
+                .clear_piece(!color, Piece::Pawn, to.get_shifted(offset));
+
+            //Clear the En Passant
+            self.en_passant = Bitboard::EMPTY;
+
+            //Finsh the move
+            Self::update_move_metadata(self, color, Piece::Pawn);
+            return;
+        }
+
+        //Get Piece Type
+        let piece_type = self.board.piece_at_index(mv.from_index()).unwrap();
+
+        //Capture
+        if mv.is_capture() {
+            let enemy_piece_type = self.board.piece_at_index(mv.to_index()).unwrap();
+
+            //The move is handeled in next step
+
+            //Clear enemy piece
+            self.board.clear_piece(!color, enemy_piece_type, to);
+
+            //Reset halfmove clock
+            self.halfmove_clock = 0;
+
+            //If rook is captured remove rook castling rights
+            if enemy_piece_type == Piece::Rook {
+                self.castle
+                    .remove_castling_right_for_rook(!color, to.index());
+            }
+        }
+
+        //Get promotion type
+        let promotion_type = mv.get_promotion_type();
+
+        //Promotion
+        if promotion_type != Piece::None {
+            //Remove Pawn
+            self.board.clear_piece(color, Piece::Pawn, from);
+            //Append new piece
+            self.board.add_piece(color, promotion_type, to);
+
+            //Finsh the move
+            Self::update_move_metadata(self, color, Piece::Pawn);
+            return;
+        }
+
+        //Move Piece
+        self.board.move_piece(color, piece_type, from, to);
+
+        //If rook moves remove castle rights
+        if piece_type == Piece::Rook {
+            self.castle
+                .remove_castling_right_for_rook(color, from.index());
+        }
+
+        //Set En Passant
+        if piece_type == Piece::Pawn && to.index().abs_diff(from.index()) == 16 {
+            let offset = match color {
+                Color::White => 8,
+                Color::Black => -8,
+            };
+            self.en_passant = from.get_shifted(offset);
+        }
+
+        Self::update_move_metadata(self, color, piece_type);
+    }
+
+    //Update the metadata after move
+    fn update_move_metadata(&mut self, color: Color, piece_type: Piece) {
+        //Rest or increment halfmove clock for 50 moves rule
+        if piece_type == Piece::Pawn {
             self.halfmove_clock = 0;
         } else {
             self.halfmove_clock = self.halfmove_clock.saturating_add(1);
         }
+        //If king moves remove castle rights
+        if piece_type == Piece::King {
+            self.castle.remove_color_flags(color);
+        }
         // FEN's fullmove number advances after Black completes a move.
-        if piece_color == Color::Black {
+        if color == Color::Black {
             self.full_move = self.full_move.saturating_add(1);
         }
-        self.player_on_move = !piece_color;
+        //Swith Player
+        self.player_on_move = !color;
     }
-
-    //Remove Castle Rights
-    fn remove_castling_right_for_rook(&mut self, color: Color, square: usize) {
-        let flag = match (color, square) {
-            (Color::White, 0) => Some(CastleFlags::WhiteKingSide),
-            (Color::White, 7) => Some(CastleFlags::WhiteQueenSide),
-            (Color::Black, 56) => Some(CastleFlags::BlackKingSide),
-            (Color::Black, 63) => Some(CastleFlags::BlackQueenSide),
-            _ => None,
-        };
-        if let Some(flag) = flag {
-            self.castle.remove(flag);
+    //Calculate Rook Square
+    fn get_rook_squares(color: Color, king_to_index: usize) -> (Bitboard, Bitboard) {
+        match (color, king_to_index) {
+            (Color::White, 1) => (Bitboard::from_index(0), Bitboard::from_index(2)),
+            (Color::White, 5) => (Bitboard::from_index(7), Bitboard::from_index(4)),
+            (Color::Black, 57) => (Bitboard::from_index(56), Bitboard::from_index(58)),
+            (Color::Black, 61) => (Bitboard::from_index(63), Bitboard::from_index(60)),
+            _ => panic!("Invalid king destination for castling"),
         }
     }
 

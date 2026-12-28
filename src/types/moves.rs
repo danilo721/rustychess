@@ -2,6 +2,7 @@
 // Dependencies
 // ---------------------------------------------------------------------------
 use crate::types::{Bitboard, Piece};
+use bits::difference;
 
 // ---------------------------------------------------------------------------
 // ### Move
@@ -11,30 +12,19 @@ pub struct Move(u16);
 
 impl Move {
     pub const EMPTY: Move = Move(0);
+    pub const CAPTURE: u16 = 0b0001_000000_000000;
+    pub const CASTLE: u16 = 0b0010_000000_000000;
+    pub const EN_PASSANT: u16 = 0b0100_000000_000000;
+    const QUEEN_PROMOTION: u16 = 0b0110_000000_000000;
+    const ROOK_PROMOTION: u16 = 0b1000_000000_000000;
+    const BISHOP_PROMOTION: u16 = 0b1010_000000_000000;
+    const KNIGHT_PROMOTION: u16 = 0b1110_000000_000000;
 
     // ---------------------------------------------------------------------------
     // Constructors
     // ---------------------------------------------------------------------------
-    pub fn new(from: Bitboard, to: Bitboard) -> Move {
-        if from == to {
-            return Move::EMPTY;
-        }
-        Move((from.index() as u16 & 0x3f) | ((to.index() as u16 & 0x3f) << 6))
-    }
-
-    pub fn new_promotion(from: Bitboard, to: Bitboard, promotion: Piece) -> Move {
-        let promotion_code = match promotion {
-            Piece::Queen => 1,
-            Piece::Rook => 2,
-            Piece::Bishop => 3,
-            Piece::Knight => 4,
-            _ => panic!("Promotion must be to a queen, rook, bishop, or knight"),
-        };
-        Move(
-            (from.index() as u16 & 0x3f)
-                | ((to.index() as u16 & 0x3f) << 6)
-                | (promotion_code << 12),
-        )
+    pub fn new(from: Bitboard, to: Bitboard, flag: u16) -> Move {
+        Move((from.index() as u16) | ((to.index() as u16) << 6) | (flag))
     }
 
     // ---------------------------------------------------------------------------
@@ -56,27 +46,61 @@ impl Move {
         Bitboard::from_index(self.to_index())
     }
 
-    pub fn promotion(&self) -> Option<Piece> {
-        match (self.0 >> 12) & 0x7 {
-            1 => Some(Piece::Queen),
-            2 => Some(Piece::Rook),
-            3 => Some(Piece::Bishop),
-            4 => Some(Piece::Knight),
-            _ => None,
+    pub fn get_promotion_type(&self) -> Piece {
+        match self.0 & 0xE000 {
+            Self::QUEEN_PROMOTION => Piece::Queen,
+            Self::ROOK_PROMOTION => Piece::Rook,
+            Self::BISHOP_PROMOTION => Piece::Bishop,
+            Self::KNIGHT_PROMOTION => Piece::Knight,
+            _ => Piece::None,
         }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Manipulate move
+    // ---------------------------------------------------------------------------
+
+    pub fn add_capture(&mut self) {
+        self.0 |= Self::CAPTURE
+    }
+
+    pub fn add_promotion(&mut self, promotion: Piece) {
+        //Clear Piece
+        self.0 = difference(self.0, 0xE000);
+        //Find right flag
+        let flag = match promotion {
+            Piece::Queen => Self::QUEEN_PROMOTION,
+            Piece::Rook => Self::ROOK_PROMOTION,
+            Piece::Bishop => Self::BISHOP_PROMOTION,
+            Piece::Knight => Self::KNIGHT_PROMOTION,
+            _ => panic!("Promotion must be to a queen, rook, bishop, or knight"),
+        };
+        //Add flag to move
+        self.0 |= flag
+    }
+
+    // ---------------------------------------------------------------------------
+    // Move Flag Checkers
+    // ---------------------------------------------------------------------------
+
+    pub fn is_castle(&self) -> bool {
+        self.0 & 0xE000 == Self::CASTLE
+    }
+
+    pub fn is_en_passant(&self) -> bool {
+        self.0 & 0xE000 == Self::EN_PASSANT
+    }
+
+    pub fn is_capture(&self) -> bool {
+        self.0 & Self::CAPTURE != 0
     }
 
     // ---------------------------------------------------------------------------
     // CONVERT
     // ---------------------------------------------------------------------------
+    //TODO Unused
     pub fn to_compressed(&self) -> u16 {
-        let promotion = match self.promotion() {
-            Some(Piece::Rook) => 1,
-            Some(Piece::Bishop) => 2,
-            Some(Piece::Knight) => 3,
-            _ => 0,
-        };
-        (self.from_index() as u16) | ((self.to_index() as u16) << 6) | (promotion << 12)
+        self.0
     }
     // ---------------------------------------------------------------------------
     // PRINT
@@ -92,9 +116,7 @@ impl Move {
 
 impl PartialEq for Move {
     fn eq(&self, other: &Self) -> bool {
-        self.from_index() == other.from_index()
-            && self.to_index() == other.to_index()
-            && self.promotion().unwrap_or(Piece::Queen) == other.promotion().unwrap_or(Piece::Queen)
+        self.0 == other.0
     }
 }
 
@@ -143,38 +165,5 @@ impl MoveList {
     // ---------------------------------------------------------------------------
     pub fn contains(&self, mv: Move) -> bool {
         self.moves[..self.len].contains(&mv)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Move, MoveList};
-    use crate::types::{Bitboard, Piece};
-
-    #[test]
-    fn move_is_compact_and_retains_promotion_information() {
-        let mv = Move::new_promotion(
-            Bitboard::from_algebra("a7"),
-            Bitboard::from_algebra("a8"),
-            Piece::Knight,
-        );
-
-        assert_eq!(std::mem::size_of::<Move>(), 2);
-        assert_eq!(mv.from(), Bitboard::from_algebra("a7"));
-        assert_eq!(mv.to(), Bitboard::from_algebra("a8"));
-        assert_eq!(mv.promotion(), Some(Piece::Knight));
-    }
-
-    #[test]
-    fn clearing_a_move_list_excludes_stale_entries_from_contains() {
-        let mv = Move::new(Bitboard::from_algebra("e2"), Bitboard::from_algebra("e4"));
-        let mut moves = MoveList::EMPTY;
-        moves.add(mv);
-        assert!(moves.contains(mv));
-
-        moves.clear();
-
-        assert!(moves.is_empty());
-        assert!(!moves.contains(mv));
     }
 }

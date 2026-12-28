@@ -1,5 +1,5 @@
 use rustychess::ai::evaluation::*;
-use rustychess::engine::*;
+use rustychess::gameplay::Game;
 //use rustychess::precalculation::*;
 use std::time::Instant;
 

@@ -129,6 +129,15 @@ impl Bitboard {
     pub fn is_empty(&self) -> bool {
         self.0 == 0u64
     }
+    pub fn on_same_square_color(&self, n: &Bitboard) -> bool {
+        const WHITE_SQUARES: u64 = 0x55AA55AA55AA55AA;
+        const BLACK_SQUARES: u64 = 0xAA55AA55AA55AA55;
+        if self.0 & n.0 & WHITE_SQUARES != 0 || self.0 & n.0 & BLACK_SQUARES != 0 {
+            true
+        } else {
+            false
+        }
+    }
     // ---------------------------------------------------------------------------
     // CONVERT
     // ---------------------------------------------------------------------------

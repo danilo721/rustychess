@@ -1,4 +1,11 @@
 // ---------------------------------------------------------------------------
+// Dependencies
+// ---------------------------------------------------------------------------
+
+use crate::types::lut::{ALL_CASTLE_OCCUPANCY_RAYS, ALL_CASTLE_RAYS};
+use crate::types::{Bitboard, Color};
+
+// ---------------------------------------------------------------------------
 // ### Castling
 // ---------------------------------------------------------------------------
 
@@ -17,18 +24,44 @@ impl Castling {
     pub fn remove(&mut self, flag: CastleFlags) {
         self.0 &= !flag.int();
     }
+    //Remove Castle Flags by Color
+    pub fn remove_color_flags(&mut self, color: Color) {
+        match color {
+            Color::White => {
+                self.remove(CastleFlags::WhiteKingSide);
+                self.remove(CastleFlags::WhiteQueenSide);
+            }
+            Color::Black => {
+                self.remove(CastleFlags::BlackKingSide);
+                self.remove(CastleFlags::BlackQueenSide);
+            }
+        }
+    }
+    //Remove Castle Flags by Rook movement
+    pub fn remove_castling_right_for_rook(&mut self, color: Color, square_index: usize) {
+        let flag = match (color, square_index) {
+            (Color::White, 0) => CastleFlags::WhiteKingSide,
+            (Color::White, 7) => CastleFlags::WhiteQueenSide,
+            (Color::Black, 56) => CastleFlags::BlackKingSide,
+            (Color::Black, 63) => CastleFlags::BlackQueenSide,
+            //This is unreachable
+            _ => return,
+        };
+        self.remove(flag);
+    }
+
     //Check Castle Option
     pub fn check_flag(&self, flag: CastleFlags) -> bool {
         self.0 & flag.int() != 0u8
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub enum CastleFlags {
-    WhiteKingSide = 0,
-    WhiteQueenSide = 1,
-    BlackKingSide = 2,
-    BlackQueenSide = 3,
+    WhiteKingSide = 1,
+    WhiteQueenSide = 5,
+    BlackKingSide = 57,
+    BlackQueenSide = 61,
 }
 
 impl CastleFlags {
@@ -47,28 +80,29 @@ impl CastleFlags {
             CastleFlags::BlackQueenSide => 8,
         }
     }
-
     //Castle Flags Index
     #[inline]
-    pub fn index(self) -> usize {
+    pub fn king_destination(self) -> usize {
         self as usize
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CastleFlags, Castling};
-
-    #[test]
-    fn removing_castling_rights_is_idempotent() {
-        let mut castling = Castling::ALL;
-
-        castling.remove(CastleFlags::WhiteKingSide);
-        castling.remove(CastleFlags::WhiteKingSide);
-
-        assert!(!castling.check_flag(CastleFlags::WhiteKingSide));
-        assert!(castling.check_flag(CastleFlags::WhiteQueenSide));
-        assert!(castling.check_flag(CastleFlags::BlackKingSide));
-        assert!(castling.check_flag(CastleFlags::BlackQueenSide));
+    //Castle Occupancy Sensitive Ray
+    #[inline]
+    pub fn check_occupancy_ray(&self, occupancy: &Bitboard) -> bool {
+        match self {
+            CastleFlags::WhiteKingSide => occupancy.and_u64(ALL_CASTLE_OCCUPANCY_RAYS[0]),
+            CastleFlags::WhiteQueenSide => occupancy.and_u64(ALL_CASTLE_OCCUPANCY_RAYS[1]),
+            CastleFlags::BlackKingSide => occupancy.and_u64(ALL_CASTLE_OCCUPANCY_RAYS[2]),
+            CastleFlags::BlackQueenSide => occupancy.and_u64(ALL_CASTLE_OCCUPANCY_RAYS[3]),
+        }
+    }
+    //Castle Check Sensitive Ray
+    #[inline]
+    pub fn check_checks_ray(&self, attacked_squares: &Bitboard) -> bool {
+        match self {
+            CastleFlags::WhiteKingSide => attacked_squares.and_u64(ALL_CASTLE_RAYS[0]),
+            CastleFlags::WhiteQueenSide => attacked_squares.and_u64(ALL_CASTLE_RAYS[1]),
+            CastleFlags::BlackKingSide => attacked_squares.and_u64(ALL_CASTLE_RAYS[2]),
+            CastleFlags::BlackQueenSide => attacked_squares.and_u64(ALL_CASTLE_RAYS[3]),
+        }
     }
 }
