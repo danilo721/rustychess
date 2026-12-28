@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Dependencies
 // ---------------------------------------------------------------------------
-use crate::engine::lut::{ANTI_DIAGONALS, DIAGONALS, FILES, RANKS};
+use crate::types::lut::{ANTI_DIAGONALS, DIAGONALS, FILES, RANKS};
 use bits::{difference, mask, shift};
 use std::fmt::{Display, Formatter, Result};
 use std::ops::{Add, AddAssign, BitAnd, Sub, SubAssign};
@@ -10,7 +10,7 @@ use std::ops::{Add, AddAssign, BitAnd, Sub, SubAssign};
 // Bitboard
 // ---------------------------------------------------------------------------
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bitboard(pub u64);
+pub struct Bitboard(u64);
 
 impl Bitboard {
     pub const EMPTY: Bitboard = Bitboard(0u64);
@@ -107,6 +107,16 @@ impl Bitboard {
     pub fn get_shifted(&self, offset: i8) -> Bitboard {
         Bitboard(shift(self.0, offset))
     }
+    #[inline]
+    pub fn line_attacks(&self, occupancy: Bitboard, line: Bitboard) -> Bitboard {
+        let occupied = (occupancy.0 & line.0) | self.0;
+        let forward = occupied.wrapping_sub(self.0 << 1);
+        let reverse = occupied
+            .reverse_bits()
+            .wrapping_sub(self.0.reverse_bits() << 1)
+            .reverse_bits();
+        Bitboard((forward ^ reverse) & line.0)
+    }
     // ---------------------------------------------------------------------------
     // COMPERATORS
     // ---------------------------------------------------------------------------
@@ -118,6 +128,15 @@ impl Bitboard {
     }
     pub fn is_empty(&self) -> bool {
         self.0 == 0u64
+    }
+    pub fn on_same_square_color(&self, n: &Bitboard) -> bool {
+        const WHITE_SQUARES: u64 = 0x55AA55AA55AA55AA;
+        const BLACK_SQUARES: u64 = 0xAA55AA55AA55AA55;
+        if self.0 & n.0 & WHITE_SQUARES != 0 || self.0 & n.0 & BLACK_SQUARES != 0 {
+            true
+        } else {
+            false
+        }
     }
     // ---------------------------------------------------------------------------
     // CONVERT

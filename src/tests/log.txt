@@ -1,0 +1,20 @@
+Perft took 20 mins before all optimization
+
+20.12.2026 - 6 tests
+
+Don't pass checker only bool - board.rs
+Execution time: 40.2752554s
+Don't use option in pinray and don't add king to check ray - board.rs
+Execution time: 38.6722591s
+If slider is empty continue in pinrays - board.rs
+Execution time: 37.2732491s
+
+
+
+20.12.2026 - 8 Tests
+Removed bound on pawns - position.rs
+38.7506999s
+Moved castle outside main loop - position.rs
+Execution time: 38.4808814s
+Calculate king position once then copy - position.rs
+Execution time: 36.8961979s

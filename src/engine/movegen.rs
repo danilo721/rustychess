@@ -1,8 +1,7 @@
 // ---------------------------------------------------------------------------
 // Dependencies
 // ---------------------------------------------------------------------------
-use crate::engine::Color;
-use crate::engine::bitboard::Bitboard;
+use crate::types::{Color, Bitboard};
 use crate::engine::lut::{
     BLACK_PAWN_ATTACK, BLACK_PAWN_MOTION, KING_MOTION, KNIGHT_MOTION, WHITE_PAWN_ATTACK,
     WHITE_PAWN_MOTION,
@@ -12,25 +11,27 @@ use crate::engine::lut::{
 // PAWN MOVES
 // ---------------------------------------------------------------------------
 fn pawns_move(piece_position: Bitboard, occupancy: Bitboard, color: Color) -> Bitboard {
-    let rank = match color {
+    //Rank on which en passant is possible for the given color
+    let en_passant_rank = match color {
         Color::White => Bitboard::rank(2),
         Color::Black => Bitboard::rank(5),
     };
-
+    //Get the pawn motion from the LUT
     let mut mv = match color {
         Color::White => Bitboard::from_u64(WHITE_PAWN_MOTION[piece_position.index()]),
         Color::Black => Bitboard::from_u64(BLACK_PAWN_MOTION[piece_position.index()]),
     };
-
+    //Remove the occupied squares from the pawn motion
     mv -= occupancy;
-
-    if rank.and(&mv) {
+    //If move is on en passant rank, call function one more time - double pawn push
+    if en_passant_rank.and(&mv) {
         mv += pawns_move(mv, occupancy, color);
     }
-
+    //Return
     mv
 }
 pub fn pawns_attack(piece_position: Bitboard, color: Color) -> Bitboard {
+    //Get the pawn attack from the LUT
     match color {
         Color::White => Bitboard::from_u64(WHITE_PAWN_ATTACK[piece_position.index()]),
         Color::Black => Bitboard::from_u64(BLACK_PAWN_ATTACK[piece_position.index()]),
@@ -40,21 +41,23 @@ pub fn pawns(
     piece_position: Bitboard,
     occupancy: Bitboard,
     enemy_occupancy: Bitboard,
-    color: Color,
-    bound: Bitboard,
+    color: Color
 ) -> Bitboard {
+    //Get the pawn motion and pawn attack
     let pawn_motion = pawns_move(piece_position, occupancy, color);
     let pawn_attack = pawns_attack(piece_position, color);
 
     //Return
-    (pawn_motion + (pawn_attack & enemy_occupancy)) & bound
+    pawn_motion + (pawn_attack & enemy_occupancy)
 }
 // ---------------------------------------------------------------------------
 // ROOK
 // ---------------------------------------------------------------------------
 pub fn rook_attack(piece_position: Bitboard, occupancy: Bitboard) -> Bitboard {
-    line_attacks(occupancy, piece_position, piece_position.get_rank())
-        + line_attacks(occupancy, piece_position, piece_position.get_file())
+    //Rank slide
+    piece_position.line_attacks(occupancy, piece_position.get_rank())
+    //File slide
+        + piece_position.line_attacks(occupancy, piece_position.get_file())
 }
 pub fn rook(
     piece_position: Bitboard,
@@ -68,6 +71,7 @@ pub fn rook(
 // KNIGHT
 // ---------------------------------------------------------------------------
 pub fn knight_attack(piece_position: Bitboard) -> Bitboard {
+    //Get the knight attack from the LUT
     Bitboard::from_u64(KNIGHT_MOTION[piece_position.index()])
 }
 pub fn knight(piece_position: Bitboard, my_occupancy: Bitboard, bound: Bitboard) -> Bitboard {
@@ -77,12 +81,10 @@ pub fn knight(piece_position: Bitboard, my_occupancy: Bitboard, bound: Bitboard)
 // BISHOP
 // ---------------------------------------------------------------------------
 pub fn bishop_attack(piece_position: Bitboard, occupancy: Bitboard) -> Bitboard {
-    line_attacks(occupancy, piece_position, piece_position.get_diagonal())
-        + line_attacks(
-            occupancy,
-            piece_position,
-            piece_position.get_anti_diagonal(),
-        )
+    //Diagonal slide
+    piece_position.line_attacks(occupancy, piece_position.get_diagonal())
+    //Anti Diagonal slide
+        + piece_position.line_attacks(occupancy, piece_position.get_anti_diagonal())
 }
 pub fn bishop(
     piece_position: Bitboard,
@@ -111,6 +113,7 @@ pub fn queen(
 // ---------------------------------------------------------------------------
 //All King Attacked Fields (This is also Pseudo Legal Moves)
 pub fn king_attack(piece_position: Bitboard) -> Bitboard {
+    //Get the king attack from the LUT
     Bitboard::from_u64(KING_MOTION[piece_position.index()])
 }
 //All King Legal Moves
@@ -125,20 +128,6 @@ pub fn king(
     //Return
     //King pseudo moves with removed checked squares and self occupancy
     king_pseudo - attacked_squares - my_occupancy
-}
-
-// ---------------------------------------------------------------------------
-//LOCAL HELPER FUNCTIONS
-// ---------------------------------------------------------------------------
-#[inline]
-fn line_attacks(occupancy: Bitboard, slider: Bitboard, line: Bitboard) -> Bitboard {
-    let occupied = (occupancy.0 & line.0) | slider.0;
-    let forward = occupied.wrapping_sub(slider.0 << 1);
-    let reverse = occupied
-        .reverse_bits()
-        .wrapping_sub(slider.0.reverse_bits() << 1)
-        .reverse_bits();
-    Bitboard((forward ^ reverse) & line.0)
 }
 
 #[cfg(test)]
@@ -186,7 +175,7 @@ fn bits_up_to_blocker_reference(
 #[cfg(test)]
 mod tests {
     use super::{bishop_attack, bits_up_to_blocker_reference, rook_attack};
-    use crate::engine::bitboard::Bitboard;
+    use crate::types::bitboard::Bitboard;
 
     #[test]
     fn hyperbola_attacks_match_the_ray_reference_for_random_occupancies() {
@@ -203,7 +192,7 @@ mod tests {
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
-                let occupancy = Bitboard(state | slider.0);
+                let occupancy = Bitboard::from_u64(state) + slider;
                 let expected_rook =
                     bits_up_to_blocker_reference(occupancy, slider, expected_lines[0])
                         + bits_up_to_blocker_reference(occupancy, slider, expected_lines[1]);

@@ -1,5 +1,5 @@
 use crate::engine::position::Position;
-use crate::engine::types::{MoveList};
+use crate::types::MoveList;
 
 pub fn count_moves(position: &Position, depth: u8) -> u64 {
     if depth == 0 {
@@ -25,12 +25,12 @@ pub fn count_moves(position: &Position, depth: u8) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{count_moves};
+    use super::count_moves;
     use crate::engine::position::Position;
 
     #[test]
     fn counts_starting_position_move_sequences_by_depth() {
-        let position = Position::new();
+        let position = Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 
         assert_eq!(count_moves(&position, 0), 1);
         assert_eq!(count_moves(&position, 1), 20);

@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
 // Dependencies
 // ---------------------------------------------------------------------------
-use crate::engine::position::Position;
-use crate::engine::types::{GameState, Move, MoveList};
+use crate::engine::Position;
+use crate::types::{GameState, Move, MoveList};
 
 // ---------------------------------------------------------------------------
 // Game Object
@@ -26,8 +26,9 @@ impl Game {
     // ---------------------------------------------------------------------------
     //New game
     pub fn new() -> Game {
-        Self::from_position(Position::new())
+        Self::from_position(Position::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"))
     }
+
     //From FEN
     pub fn from_fen(fen: &str) -> Game {
         Self::from_position(Position::from_fen(fen))
@@ -120,8 +121,8 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::Game;
-    use crate::engine::bitboard::Bitboard;
-    use crate::engine::types::GameState;
+    use crate::types::bitboard::Bitboard;
+    use crate::types::GameState;
 
     #[test]
     fn game_refreshes_moves_and_fifty_move_state_after_a_move() {

@@ -1,11 +1,10 @@
 // ---------------------------------------------------------------------------
 // Dependencies
 // ---------------------------------------------------------------------------
-use crate::engine::bitboard::Bitboard;
 use crate::engine::movegen::{
     bishop_attack, king_attack, knight_attack, pawns_attack, queen_attack, rook_attack,
 };
-use crate::engine::types::{Color, Piece};
+use crate::types::{Bitboard, Color, Piece};
 
 // ---------------------------------------------------------------------------
 // Board Object
@@ -43,6 +42,7 @@ impl Board {
     // Constructors
     // ---------------------------------------------------------------------------
 
+    //TODO Comment
     pub fn from_fen(fen_field: &str) -> Board {
         let mut board = Board::EMPTY;
         let mut rank: i32 = 7; // FEN starts at rank 8
@@ -86,6 +86,11 @@ impl Board {
     }
 
     //Find a Piece of certain color and type
+    fn get_piece_bitboard_bytype(&self, piece_type: Piece) -> Bitboard {
+        self.pieces[0][piece_type.index()] + self.pieces[1][piece_type.index()]
+    }
+
+    //Find a Piece of certain color and type
     pub fn get_piece_bitboard(&self, color: Color, piece_type: Piece) -> Bitboard {
         self.pieces[color.index()][piece_type.index()]
     }
@@ -102,35 +107,44 @@ impl Board {
         self.occupancy
     }
 
-    //Material by color
-    fn get_material(&self, color: Color) -> u8 {
-        match color {
-            Color::White => self.white_material,
-            Color::Black => self.black_material,
-        }
-    }
-
     // ---------------------------------------------------------------------------
     // Board State Checkers
     // ---------------------------------------------------------------------------
+
+    //Confirm provided bitboard is occupied
+    pub fn is_occupied(&self, squares: &Bitboard) -> bool {
+        self.occupancy.and(squares)
+    }
+
+    //Confirm if there is check
+    pub fn is_check(&self, color: Color) -> bool {
+        !self.get_checkers(color).is_empty()
+    }
+
     //Insufficiant material
-    pub fn is_insufficiant_material(&self, color: Color) -> bool {
-        let material: u8 = self.get_material(color);
-        if self.pieces[color.index()][0] == Bitboard::EMPTY {
-            //K v K
-            //K + B v K
-            //K + N v K
-            //K + B v K + B
-            //K + N v K + N
-            //K + B v K + N
-            if material <= 3u8 {
-                return true;
-            }
-            //K + N + N v K
-            if material == 6u8 && self.pieces[color.index()][2].count_pieces() == 2 {
-                return true;
-            }
+    pub fn is_insufficiant_material(&self) -> bool {
+        //Number of pawns on the board
+        let pawns: Bitboard = self.get_piece_bitboard_bytype(Piece::Pawn);
+        //If pawn on the board, then it's not insufficiant material
+        if pawns.count_pieces() > 0 {
+            return false;
         }
+        //Material in pawns
+        let material: u8 = self.white_material + self.black_material;
+        //K v K
+        //K + B v K
+        //K + N v K
+        if material <= 3u8 {
+            return true;
+        }
+        //Two Bishops on same color and Kings special case
+        let white_bishops: Bitboard = self.get_piece_bitboard(Color::White, Piece::Bishop);
+        let black_bishops: Bitboard = self.get_piece_bitboard(Color::Black, Piece::Bishop);
+        //K + B v K + B on same color
+        if material == 6u8 && white_bishops.on_same_square_color(&black_bishops) {
+            return true;
+        }
+        //Return
         false
     }
 
@@ -184,13 +198,8 @@ impl Board {
     }
 
     // ---------------------------------------------------------------------------
-    // Check
+    // Pinning and Check (GET)
     // ---------------------------------------------------------------------------
-
-    //Confirm if there is check
-    pub fn is_check(&self, color: Color) -> bool {
-        !self.get_checkers(color).is_empty()
-    }
 
     //Get all pieces producing checks
     fn get_checkers(&self, color: Color) -> Bitboard {
@@ -246,93 +255,119 @@ impl Board {
         attacked_squares
     }
 
-    //Get Checker and Checkrays //TODO Review this Function
-    pub fn get_check_info(&self, color: Color) -> (Bitboard, Bitboard) {
+    //Get is_check and Checkrays
+    pub fn get_check_info(&self, color: Color, king_position: Bitboard) -> (bool, Bitboard) {
+        //Checkers position on the board
         let checkers = self.get_checkers(color);
+
         //If no check return FULL (Check rays function as Bound on result)
         if checkers.is_empty() {
-            return (checkers, Bitboard::FULL);
+            return (false, Bitboard::FULL);
         }
+
         //If more than one checker return EMPTY
         if checkers.count_pieces() > 1 {
-            return (checkers, Bitboard::EMPTY);
+            return (true, Bitboard::EMPTY);
         }
+
+        //If only one checker
         //Checker Type
         let piece_type = self.piece_at_index(checkers.index()).unwrap();
+        //Checker Ray
         let ray = match piece_type {
+            //Getting check ray for sliding pieces, other pieces have no ray
             Piece::Rook | Piece::Bishop | Piece::Queen => {
-                self.get_check_ray(color, piece_type, checkers)
+                self.get_check_ray(king_position, piece_type, checkers)
             }
+            //In other cases the ray is just the checker position
+            //Moving a King or capture is only solution, Pawn and Knight can't be blocked
             _ => checkers,
         };
 
         //Return
-        (checkers, ray)
+        (true, ray)
     }
 
-    //Get single check ray
+    //Get check ray
+    //It's used to determine can check be stoped by other pieces
+    //Check can be stopped by capture or by blocking the check ray
+    //Only sliding pieces have a ray
     fn get_check_ray(
         &self,
-        color: Color,
+        king_position: Bitboard,
         piece_type: Piece,
-        checker_position: Bitboard,
+        checker_position: Bitboard, //Single Checker Position
     ) -> Bitboard {
-        let king_position = self.get_piece_bitboard(color, Piece::King);
-
         //Determine Ray
         let ray = match piece_type {
+            //File check
             Piece::Rook | Piece::Queen if king_position.and(&checker_position.get_file()) => {
                 checker_position.get_file()
             }
+            //Rank check
             Piece::Rook | Piece::Queen if king_position.and(&checker_position.get_rank()) => {
                 checker_position.get_rank()
             }
+            //Diagonal check
             Piece::Bishop | Piece::Queen if king_position.and(&checker_position.get_diagonal()) => {
                 checker_position.get_diagonal()
             }
+            //Anti-Diagonal check
             Piece::Bishop | Piece::Queen
                 if king_position.and(&checker_position.get_anti_diagonal()) =>
             {
                 checker_position.get_anti_diagonal()
             }
-            _ => Bitboard::EMPTY,
+            //This is basically unreachable, but it's needed to satisfy the compiler
+            _ => return Bitboard::EMPTY,
         };
-
-        if ray.is_empty() {
-            return Bitboard::EMPTY;
-        }
 
         //Calculate mask between King and Checker that's on the ray
         let between = Bitboard::mask_between(&king_position, &checker_position) & ray;
 
         //Return
-        between + king_position + checker_position
+        //Between sqares can be blocked
+        //Checker square can be captured
+        between + checker_position
     }
 
     // ---------------------------------------------------------------------------
-    // Pin
+    // Pinrays
     // ---------------------------------------------------------------------------
-    //TODO Review this Function
-    pub fn get_pin_rays(&self, color: Color) -> [Option<Bitboard>; 64] {
-        //King Position
-        let king_position = self.get_piece_bitboard(color, Piece::King);
+    pub fn get_pin_rays(&self, color: Color, king_position: Bitboard) -> [Bitboard; 64] {
         //Pinner Position
         let enemy_queen = self.get_piece_bitboard(!color, Piece::Queen);
         let rook_queen_positions = self.get_piece_bitboard(!color, Piece::Rook) + enemy_queen;
         let bishop_queen_positions = self.get_piece_bitboard(!color, Piece::Bishop) + enemy_queen;
+
+        //If no rooks, bishops or queens, then there are no pins
+        if rook_queen_positions.is_empty() && bishop_queen_positions.is_empty() {
+            return [Bitboard::EMPTY; 64];
+        }
+
         //Occupancy
-        let friendly_occupancy = self.get_occupancy(color) - king_position;
-        let xray_occupancy = self.occupancy - friendly_occupancy;
+        let friendly_occupancy_no_king = self.get_occupancy(color) - king_position;
+        let xray_occupancy = self.occupancy - friendly_occupancy_no_king;
         //Return value
-        let mut pin_rays = [None; 64];
+        let mut pin_rays = [Bitboard::EMPTY; 64];
         let rook_bishop_rays = [
             (
                 Piece::Rook,
-                rook_attack(king_position, xray_occupancy) & rook_queen_positions,
+                //If no rooks or queens, then there are no rook rays
+                if rook_queen_positions.is_empty() {
+                    Bitboard::EMPTY
+                } else {
+                    rook_attack(king_position, xray_occupancy) & rook_queen_positions
+                },
             ),
             (
                 Piece::Bishop,
-                bishop_attack(king_position, xray_occupancy) & bishop_queen_positions,
+                //If no bishops or queens, then there are no bishop rays
+                if bishop_queen_positions.is_empty() {
+                    Bitboard::EMPTY
+                } else {
+                    bishop_attack(king_position, xray_occupancy) & bishop_queen_positions
+                },
             ),
         ];
 
@@ -341,17 +376,12 @@ impl Board {
             //Iterate through all slider positions
             for slider_position in slider_positions {
                 //Check ray between King and Slider
-                let ray = self.get_check_ray(color, piece, slider_position);
-                if ray.is_empty() {
-                    continue;
-                }
-                //Calculate mask between King and potential checker that's on the ray
-                let between = Bitboard::mask_between(&king_position, &slider_position) & ray;
+                let ray = self.get_check_ray(king_position, piece, slider_position);
                 //Pieces between King and Checker
-                let blockers = between & self.occupancy;
+                let blockers = ray & friendly_occupancy_no_king;
                 //If only one piece between King and Slider and it's friendly, then it's pinned
-                if blockers.count_pieces() == 1 && blockers.and(&friendly_occupancy) {
-                    pin_rays[blockers.index()] = Some(ray - king_position);
+                if blockers.count_pieces() == 1 {
+                    pin_rays[blockers.index()] = ray;
                 }
             }
         }
@@ -359,12 +389,11 @@ impl Board {
         pin_rays
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::Board;
-    use crate::engine::bitboard::Bitboard;
-    use crate::engine::types::{Color, Piece};
+    use crate::types::bitboard::Bitboard;
+    use crate::types::{Color, Piece};
 
     #[test]
     fn mailbox_and_cached_metadata_follow_piece_moves() {
